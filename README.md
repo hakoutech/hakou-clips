@@ -43,7 +43,9 @@ Claude then works through the steps on its own:
 2. **Picks the best 3–8 moments.** Each is a self-contained idea that opens on a hook and ends on a payoff.
 3. **Cuts them to 9:16** and reframes around the speaker → `output/<video>/clips/`
 4. **Edits them** (zooms + captions + sound effects) → `output/<video>/edited/`
-5. **Hands you a table** of clips, each with a ready-to-post caption.
+5. **Gets them ready to post** → `output/<video>/post/`: each video is named after its title,
+   next to a `.txt` of the same name with its title, description and hashtags.
+6. **Hands you a table** of clips with their titles, descriptions and hashtags.
 
 You can also say things like:
 - "clip this but only give me the 3 best" · "clips under 30 seconds"
@@ -57,6 +59,7 @@ python run.py fetch "<url or file>"          # audio + transcript
 # ...write output/<project>/clips.json (Claude does this; format in .claude/skills/clip-video/references/picking-moments.md)
 python run.py cut  <project>                 # vertical clips
 python run.py edit <project>                 # simple edit
+python run.py post <project>                 # title, description and hashtags per clip
 python run.py find <project> "exact phrase"  # word-accurate timestamps
 python run.py brand <project> --accent "#FFD60A"
 ```
@@ -72,14 +75,51 @@ python run.py cut <project>                            # the layout is remembere
 |---|---|
 | `auto` (default) | crop around the speaker's face |
 | `game` | picks for you: `split` when a facecam is found, otherwise `gameplay` |
-| `split` | webcam on top, game below. The webcam is found automatically, or give `--facecam x,y,w,h` |
+| `split` | webcam on top, game below, with a white title banner on the seam. The webcam is found automatically, or give `--facecam x,y,w,h` |
 | `gameplay` | the middle of the game fills the screen (`--crop-x 0..1` to shift it) |
 | `fit` | the whole frame on a blurred background |
+
+The banner shows each clip's short `label` from `clips.json` (2–6 words, e.g. "Beating the
+final boss on 1 HP"). Change it and run `edit` again; `edit --banner off` removes it, and
+`--banner on` puts it near the top of non-split clips too. Emoji are left out, because the bundled
+font has none.
 
 Videos with little or no talking work too. The transcript step then also writes
 `transcript/activity.txt` (the loudest moments of the audio), and Claude checks what is on screen
 with `python run.py frames <project> --at 41,96,188` before picking. Those picks are less certain
 than ones made from speech.
+
+## Titles, descriptions and hashtags
+`python run.py post <project>` fills `output/<project>/post/` with one pair per clip (no
+re-encode):
+```
+post/
+  Why This Marathon Runner Never Stretches Before a Race.mp4
+  Why This Marathon Runner Never Stretches Before a Race.txt
+```
+Each `.txt` is UTF-8 and always has this layout, so an automation (n8n, Make, Zapier) can read it:
+```
+TITLE
+Why This Marathon Runner Never Stretches Before a Race
+
+DESCRIPTION
+She has run 40 marathons without a single warm-up stretch.
+Would you try it?
+
+HASHTAGS
+#marathon #running #fitnesstips #sports #shorts
+```
+Upload the `post` folder and match each video to the `.txt` with the same name. Take the title
+from the `.txt`, not the file name: characters a file name can't hold (`: ? / " *`) are left out
+of it. To change the wording, ask Claude or edit `clips.json`, then run `post` again; the pair
+under the old title is removed.
+
+To have every finished pair copied to a folder of your own as well (one your uploader watches,
+for example), create `personal/settings.json` (gitignored):
+```json
+{"copy_to": "D:/Clips"}
+```
+or pass `--copy-to <folder>` for one run (`--copy-to off` skips it).
 
 ## The simple edit
 - **Zooms**: it opens with a quick zoom-out, then alternates wide and punched-in framing
@@ -95,6 +135,16 @@ than ones made from speech.
   (`F*****`). Edit the word list in `assets/profanity.txt`, or keep the swearing with `--no-bleep`.
 - **Sound**: at most 2 quiet whooshes per clip. Swap in your own by dropping
   files into `assets/sfx/` (see the README there).
+- **Your outro (optional)**: put a video at `personal/outro.mp4` and it is added to the end of
+  every edited clip. The `personal/` folder is gitignored, so your outro never gets committed.
+  Make it 1080x1920 and short (1–3 s); other shapes get black bars. `edit --outro off` skips it,
+  `edit --outro other.mp4` uses a different file. Raw cuts (`post --from clips`) have no outro.
+- **Cover**: platforms use the first frame as the thumbnail, and clips often open on a black,
+  white or coloured transition. So the first 2 frames (~0.07 s) show a cover instead: a clean,
+  sharp frame from the clip's opening seconds with its label in a big white banner (placed
+  inside the 3:4 crop the Instagram grid shows). It's also saved as `edited/<clip>.jpg`. Pick the
+  moment yourself with `"cover_at": 12.5` (seconds into the clip) in `clips.json`, or turn it off
+  with `edit --cover off`.
 
 ### Two render engines
 | | `--engine python` (default) | `--engine remotion` |
@@ -127,9 +177,10 @@ The very first run also downloads the Whisper speech model (~500 MB) once. With 
 ## Folder layout
 ```
 .claude/skills/clip-video/   the skill Claude follows (SKILL.md + references)
-clipper/                     python steps: fetch, cut, reframe, brand, plan, edit, sfx, find
+clipper/                     python steps: fetch, cut, reframe, brand, plan, edit, post, sfx, find
 remotion/                    optional Remotion render engine
 assets/                      fonts (OFL), face-detection model (MIT), sound effects
+personal/                    your own files, like outro.mp4 (gitignored)
 output/                      your projects (gitignored)
 ```
 

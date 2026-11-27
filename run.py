@@ -6,6 +6,7 @@
     python run.py find <project> "exact phrase"          word-accurate time of a phrase
     python run.py brand <project> [--accent "#RRGGBB"]   caption colours (optional)
     python run.py frames <project> --at 12,85,140        contact sheet of what is on screen
+    python run.py post <project>                         title, description and hashtags per clip
 
 Run `python run.py <command> -h` for the options of each step.
 """
@@ -25,6 +26,7 @@ COMMANDS = {
     'edit': 'clipper.edit',
     'find': 'clipper.find',
     'frames': 'clipper.frames',
+    'post': 'clipper.post',
 }
 
 

@@ -73,25 +73,65 @@ Write `output/<project>/clips.json`:
   "clips": [
     {
       "id": 1,
-      "title": "Why Hard Work Isn't Enough",
+      "title": "Why Working Harder Won't Make You Rich",
+      "label": "Hard work isn't enough",
       "hook": "Exact first line of the clip",
       "ranges": [[123.4, 171.9]],
       "score": 9,
       "hook_type": "contrarian",
       "why": "One sentence: why this works as a standalone short",
       "emphasis": ["broke", "ten", "million"],
-      "caption": "Ready-to-post caption for TikTok/Reels/Shorts, 1-2 lines + 3-5 hashtags"
+      "description": "1-3 sentences for the description box. No hashtags here.",
+      "hashtags": ["money", "wealth", "careeradvice", "shorts"]
     }
   ]
 }
 ```
 
-- `title`: 3–7 words, a curiosity-driven name (used for the file name and as a posting title).
+- `title`, `description` and `hashtags` are published as they are (YouTube, Instagram, Facebook,
+  TikTok), possibly by an automation with nobody proofreading. See "Title, description and hashtags".
 - `emphasis`: 2–6 single words that carry the meaning (numbers, money, strong verbs, the key
   noun). They stay highlighted in the brand colour in the captions. Use the exact word as spoken.
 - `ranges`: one `[start, end]` pair, or 2–3 pairs for a splice (they play in the listed order).
+- `cover_at` (optional): seconds into the clip for its cover frame. Leave it out; `edit` picks a
+  clean frame itself. Add it only when the picked `edited/<clip>.jpg` shows a bad moment.
+
+## Title, description and hashtags
+These are the public text of the post. Write them for a stranger scrolling a feed who has never
+heard of the video.
+
+**Title** (the YouTube title, and the first line people see elsewhere)
+- 40–60 characters, never over 70: longer titles get cut off in the feed.
+- Say what the clip is about in plain words, and name the person, game or topic people search
+  for. "Marathon Runner Explains Why She Never Stretches" beats "The No-Stretch Rule".
+- Open a curiosity gap the clip really closes. Promise nothing the clip doesn't deliver.
+- A label is not a title. "The Kitchen Incident" means nothing to a stranger; "The Chef Who
+  Burned a Wedding Cake an Hour Before the Party" does.
+- Title Case or sentence case. No ALL CAPS, no hashtags, no emoji, no swearing, no quote marks
+  around the whole title. Every clip of a video gets a clearly different title.
+
+**Label** (the on-screen banner between facecam and game in split layout)
+- 2–6 words, at most 30 characters, so it stays big and readable on a phone.
+- A punchy version of the title, in the viewer's words: "Beating the final boss on 1 HP",
+  "Chef burns the wedding cake". Sentence case; one word in capitals for emphasis is fine.
+- No emoji (the font can't draw them; they are dropped), no hashtags, no swearing.
+- Always write it, even for talking-head videos: `edit --banner on` can show it on any clip.
+
+**Description** (1–3 short sentences)
+- The first sentence adds something the title didn't: the stakes, the context, or who is speaking.
+- Then, when it fits, one line that invites a reaction (a question to answer in the comments).
+- Credit the source when it is someone else's video: "From <show or channel name>."
+- Plain text. No hashtags (they go in `hashtags`), no links, no "like and subscribe".
+- At most one emoji, and only if it suits the creator's tone.
+
+**Hashtags** (4–6, written without the `#`)
+- Mix: 1–2 specific (the person, show or game: `marathon`, `minecraft`), 2–3 topic (`running`,
+  `gamingclips`), 1 broad (`shorts`, `sports`).
+- One word each, lowercase, no spaces or punctuation. Only tags that truly describe the clip.
 
 ## Quality checklist (run it before you write the file)
+- [ ] Would the title make sense, and make someone curious, with no context at all?
+- [ ] Does every clip have a description and 4–6 hashtags?
 - [ ] Would a stranger understand it with zero context?
 - [ ] Is the first line a real hook, with no warm-up?
 - [ ] Does it end on a payoff, not mid-thought?

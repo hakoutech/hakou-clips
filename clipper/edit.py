@@ -5,8 +5,12 @@ in the video's brand colours, and 1-2 subtle whooshes. Loudness normalised for p
     python run.py edit <project> --clips 2               # one clip
     python run.py edit <project> --engine remotion       # same edit drawn by Remotion (python install.py --remotion)
     options: --no-zoom  --no-captions  --sfx auto|light|none  --no-upper  --caption-y 1270  --size 96
+             --banner auto|on|off   (title banner on the seam of split-layout clips)
+             --outro <file>|off     (default: personal/outro.* when it exists, added to every clip)
+             --cover on|off         (cover frame with the label as frame 0, also saved as .jpg)
 
-Writes edited/NN-title.mp4 (+ .srt captions file for platforms that want one).
+Writes edited/NN-title.mp4, edited/NN-title.jpg (its cover) and NN-title.srt (captions file for
+platforms that want one).
 """
 import argparse
 import os
@@ -19,12 +23,16 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from . import banner as bannerlib
 from . import brand as brandlib
+from . import cover as coverlib
 from . import plan as planlib
 from .common import ASSETS, ROOT, die, ffmpeg, load_json, need, probe, project_dir, save_json
 from .sfx import SFX_DIR
 
 FONTS = ASSETS / 'fonts'
+PERSONAL = ROOT / 'personal'        # the user's own files (gitignored), e.g. personal/outro.mp4
+VIDEO_EXT = ('.mp4', '.mov', '.m4v', '.mkv', '.webm')
 
 
 # ---------------- shared: audio mix ----------------
@@ -137,7 +145,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     Path(path).write_text(head + '\n'.join(events) + '\n', encoding='utf-8')
 
 
-def render_python(clip_mp4, plan, audio_wav, out_mp4, workdir):
+def render_python(clip_mp4, plan, audio_wav, out_mp4, workdir, overlay=None, cover=None):
     need('ffmpeg')
     W, H = plan['width'], plan['height']
     ass = workdir / f'{out_mp4.stem}.ass'
@@ -174,6 +182,10 @@ def render_python(clip_mp4, plan, audio_wav, out_mp4, workdir):
             if 0.012 < vel < 0.08:
                 out = cv2.addWeighted(out, 0.7, prev, 0.3, 0)
         prev = out
+        if cover is not None and f < coverlib.FRAMES:   # frame 0 is the thumbnail on most platforms
+            out = cover
+        elif overlay:               # drawn after the zoom, so the banner itself never moves
+            out = overlay.apply(out)
         enc.stdin.write(out.tobytes())
         f += 1
     enc.stdin.close()
@@ -188,7 +200,7 @@ def render_python(clip_mp4, plan, audio_wav, out_mp4, workdir):
 REMOTION = ROOT / 'remotion'
 
 
-def render_remotion(clip_mp4, plan, audio_wav, out_mp4, workdir):
+def render_remotion(clip_mp4, plan, audio_wav, out_mp4, workdir, overlay=None, cover=None):
     npx = shutil.which('npx')
     if not npx:
         die('Node.js is needed for --engine remotion. Install Node, then: python install.py --remotion')
@@ -214,9 +226,64 @@ def render_remotion(clip_mp4, plan, audio_wav, out_mp4, workdir):
     (pub / tag).unlink(missing_ok=True)
     if r.returncode != 0 or not silent.exists():
         die('remotion render failed (see output above)')
-    ffmpeg('-i', silent, '-i', audio_wav, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac',
-           '-b:a', '192k', '-shortest', '-movflags', '+faststart', out_mp4)
+    if overlay or cover is not None:  # banner and cover go on top as still images
+        inputs, chain, last, pngs = ['-i', silent], [], '[0:v]', []
+        if overlay:
+            png = workdir / f'{out_mp4.stem}.banner.png'
+            cv2.imwrite(str(png), np.dstack([overlay.rgb.astype(np.uint8), (overlay.a * 255).astype(np.uint8)]))
+            inputs += ['-i', png]
+            pngs.append(png)
+            chain.append(f'{last}[{len(pngs)}:v]overlay={overlay.x0}:{overlay.y0}[b]')
+            last = '[b]'
+        if cover is not None:
+            png = workdir / f'{out_mp4.stem}.cover.png'
+            cv2.imwrite(str(png), cover)
+            inputs += ['-i', png]
+            pngs.append(png)
+            chain.append(f"{last}[{len(pngs)}:v]overlay=0:0:enable='lt(n,{coverlib.FRAMES})'[c]")
+            last = '[c]'
+        ffmpeg(*inputs, '-i', audio_wav, '-filter_complex', ';'.join(chain), '-map', last,
+               '-map', f'{len(pngs) + 1}:a', '-c:v', 'libx264', '-preset', 'medium', '-crf', '18',
+               '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart',
+               out_mp4)
+        for png in pngs:
+            png.unlink(missing_ok=True)
+    else:
+        ffmpeg('-i', silent, '-i', audio_wav, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac',
+               '-b:a', '192k', '-shortest', '-movflags', '+faststart', out_mp4)
     silent.unlink(missing_ok=True)
+
+
+# ---------------- outro ----------------
+
+def find_outro(arg):
+    """The outro to add: --outro <file>, nothing for --outro off, else personal/outro.<ext> if present."""
+    if arg and arg.lower() in ('off', 'none', 'no'):
+        return None
+    if arg:
+        p = Path(arg).expanduser()
+        if not p.is_file():
+            die(f'outro not found: {p}')
+        return p.resolve()
+    found = sorted(p for p in PERSONAL.glob('outro.*') if p.suffix.lower() in VIDEO_EXT)
+    return found[0] if found else None
+
+
+def append_outro(out_mp4, outro, info, W, H, fps):
+    """Re-encode out_mp4 with the outro after it. The outro is fitted to the clip's size and frame
+    rate (letterboxed when its shape differs); its own audio is kept as it is, silence if it has none."""
+    tmp = out_mp4.with_suffix('.outro.mp4')
+    v = (f'[1:v]scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:black,'
+         f'setsar=1,fps={fps},format=yuv420p[ov]')
+    afmt = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo'
+    a = (f'[1:a]{afmt}[oa]' if info.get('audio') else
+         f'anullsrc=r=48000:cl=stereo,atrim=0:{info["duration"]:.3f},{afmt}[oa]')
+    graph = ';'.join([f'[0:v]setsar=1,fps={fps},format=yuv420p[mv]', f'[0:a]{afmt}[ma]', v, a,
+                      '[mv][ma][ov][oa]concat=n=2:v=1:a=1[v][a]'])
+    ffmpeg('-i', out_mp4, '-i', outro, '-filter_complex', graph, '-map', '[v]', '-map', '[a]',
+           '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p',
+           '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', tmp)
+    tmp.replace(out_mp4)
 
 
 # ---------------- main ----------------
@@ -235,6 +302,17 @@ def main():
     ap.add_argument('--no-bleep', action='store_true',
                     help='leave swearing as it is (default: beep it and mask the caption; '
                          'word list in assets/profanity.txt)')
+    ap.add_argument('--banner', default='auto', choices=['auto', 'on', 'off'],
+                    help='white title banner. auto: on the seam of split-layout clips only; '
+                         'on: every clip (other layouts: near the top); off: never. '
+                         'Text: "label" in clips.json, else the title')
+    ap.add_argument('--outro', default=None,
+                    help='video added to the end of every clip. Default: personal/outro.mp4 (or .mov etc.) '
+                         'when it exists; "off" to leave it out')
+    ap.add_argument('--cover', default='on', choices=['on', 'off'],
+                    help='on: the first frames show a clean frame of the clip with its label (the '
+                         'thumbnail platforms pick by default), also saved as edited/<clip>.jpg. '
+                         'Pick the moment yourself with "cover_at" (seconds) in clips.json')
     ap.add_argument('--out', default=None, help='output folder (default <project>/edited)')
     a = ap.parse_args()
 
@@ -254,6 +332,15 @@ def main():
     print(f"-> brand colours: accent {brand['accent']} ({brand['source']})")
     opts = {'zoom': not a.no_zoom, 'captions': not a.no_captions, 'sfx': a.sfx,
             'uppercase': not a.no_upper, 'caption_y': a.caption_y, 'size': a.size, 'bleep': not a.no_bleep}
+    # banner text is read from clips.json now, so changing it needs no re-cut
+    picks = {int(c.get('id', i)): c for i, c in
+             enumerate((load_json(pdir / 'clips.json') or {}).get('clips', []), 1)}
+    outro = find_outro(a.outro)
+    outro_info = probe(outro) if outro else None
+    if outro:
+        if not outro_info.get('width'):
+            die(f'the outro has no video track: {outro}')
+        print(f"-> outro: {outro.name} ({outro_info['duration']:.1f}s) goes on the end of every clip")
     done = []
     for mpath in metas:
         meta = load_json(mpath)
@@ -267,15 +354,37 @@ def main():
         meta.update(width=size['width'], height=size['height'])
         plan = planlib.build(meta, brand, opts)
         save_json(work / f"{meta['name']}.plan.json", {k: v for k, v in plan.items() if k != 'cam'})
+        pick = picks.get(meta['id'], {})
+        label = bannerlib.clean_label(pick.get('label') or pick.get('title') or meta.get('title'))
+        overlay = None
+        cy = bannerlib.position(meta, plan['height'], a.banner)
+        if cy is not None:
+            img = bannerlib.make(label, plan['width'], work)
+            overlay = img is not None and bannerlib.Overlay(img, plan['width'], plan['height'], cy) or None
+        cover = None
+        if a.cover == 'on':         # the label sits where the video's banner is, so frame 2 doesn't jump
+            seam = bannerlib.position(meta, plan['height'], 'auto')
+            cover, cover_t = coverlib.make(clip_mp4, label, plan['width'], plan['height'], plan['duration'],
+                                           cy if cy is not None else seam, work, pick.get('cover_at'))
+            coverlib.save_jpg(cover, out.with_suffix('.jpg'))
         wav = work / f"{meta['name']}.mix.wav"
         mix_audio(clip_mp4, plan['sfx'], wav, plan['duration'], plan['bleeps'])
-        (render_remotion if a.engine == 'remotion' else render_python)(clip_mp4, plan, wav, out, work)
+        (render_remotion if a.engine == 'remotion' else render_python)(clip_mp4, plan, wav, out, work,
+                                                                       overlay, cover)
+        if outro:                   # captions/.srt timings are unchanged: the outro comes after them
+            append_outro(out, outro, outro_info, plan['width'], plan['height'], plan['fps'])
         if plan['captions']:
             write_srt(plan, out.with_suffix('.srt'))
         wav.unlink(missing_ok=True)
         sfx = ', '.join(f"{c['role']}@{c['at'] + 0:.1f}s" for c in plan['sfx']) or 'none'
         print(f"   ok {out.name}  zooms:{len(plan['transitions'])}  captions:{len(plan['captions'])}  "
               f"sfx: {sfx}  bleeps:{len(plan['bleeps'])}  ({time.time() - t0:.0f}s)")
+        if overlay:
+            print(f'      banner: "{label}"')
+        if cover is not None:
+            print(f"      cover: frame at {cover_t:.1f}s -> {out.with_suffix('.jpg').name}")
+        if outro:
+            print(f"      outro: +{outro_info['duration']:.1f}s")
         done.append(out)
     print(f'\nDONE: {len(done)} edited clip(s) in {out_dir}')
 

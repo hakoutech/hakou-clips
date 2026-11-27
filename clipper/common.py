@@ -82,7 +82,8 @@ def probe(path):
     r = run(['ffprobe', '-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', path])
     info = json.loads(r.stdout)
     v = next((s for s in info['streams'] if s['codec_type'] == 'video'), None)
-    out = {'duration': float(info['format'].get('duration', 0))}
+    out = {'duration': float(info['format'].get('duration', 0)),
+           'audio': any(s['codec_type'] == 'audio' for s in info['streams'])}
     if v:
         num, den = (v.get('avg_frame_rate') or '30/1').split('/')
         rot = 0

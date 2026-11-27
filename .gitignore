@@ -2,6 +2,18 @@
 output/*
 !output/.gitkeep
 
+# your own outro and other personal files
+personal/*
+!personal/README.md
+
+# never commit videos, wherever they end up
+*.mp4
+*.mov
+*.m4v
+*.mkv
+*.webm
+*.avi
+
 # environments / caches
 .venv/
 __pycache__/

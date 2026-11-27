@@ -103,8 +103,12 @@ that same form, so adjust from it). `--crop-x 0..1` moves the kept game area lef
 toward the minimap or the crosshair. The layout is remembered in the project, so later `cut` runs
 need no flags. To force one: `--layout split`, `--layout gameplay`, `--layout fit` (whole frame
 on a blurred background, when the HUD or on-screen text at the edges matters), or `--layout auto`
-to go back to face-led cropping. In split layout the edit's zooms are deliberately gentle. If the
-captions cover something important in the game, move them with `edit --caption-y`.
+to go back to face-led cropping. In split layout the edit's zooms are deliberately gentle, and the
+edit draws a white **title banner** on the seam between webcam and game, with the clip's `label`
+from clips.json (falls back to the title; keep labels to 30 characters). Changing a label only
+needs `edit` again, not `cut`. `edit --banner off` removes it; `--banner on` also adds it near
+the top of non-split clips. If the captions cover something important in the game, move them
+with `edit --caption-y`.
 
 If the user explicitly requested raw cuts, stop here and report. For an unqualified "clip this
 video" request, continue through the simple edit so the result has captions, zooms and sound.
@@ -141,16 +145,46 @@ For each clip this adds:
 - **Swearing**: bleeped by default. Each swear word is replaced by a short beep and masked in the
   captions and `.srt` (`F*****`). The output line reports `bleeps:N`. The word list is
   `assets/profanity.txt` (edit it to add or remove words); `--no-bleep` leaves swearing as it is,
-  for when the user wants it uncensored. Keep clip titles and posting captions clean yourself.
+  for when the user wants it uncensored. Keep clip titles and descriptions clean yourself.
+- **Outro**: if the user has put their own outro at `personal/outro.mp4` (or `.mov`, `.m4v`,
+  `.mkv`, `.webm`), it is added to the end of every clip and the output prints `outro: +N.Ns`.
+  No file means no outro. Each clip gets that much longer, so when the user wants clips under
+  a limit (e.g. 60 s for Shorts), leave room for it when you pick ranges. `--outro off` skips it
+  for one run; `--outro <file>` uses another file. If the user asks to add an outro, tell them to
+  put it at `personal/outro.mp4` (that folder is gitignored), or copy their file there yourself.
+- **Cover**: the first 2 frames (~0.07 s) become a cover: a clean, bright, sharp frame from the
+  clip's first seconds with its `label` in a big white banner. Platforms show frame 0 as the
+  thumbnail, and clips often open on a black, white or coloured transition. The cover is also
+  saved as `edited/<clip>.jpg`, and the output prints `cover: frame at N.Ns`. Look at the `.jpg`s;
+  if one shows a bad moment, set `"cover_at": <seconds into the clip>` on that clip in
+  clips.json and rerun `edit --clips <id>`. `--cover off` turns it off.
 
-Options: `--sfx light|none`, `--no-bleep`, `--no-zoom`, `--no-captions`, `--no-upper` (sentence case),
+Options: `--sfx light|none`, `--no-bleep`, `--banner auto|on|off`, `--outro <file>|off`, `--cover on|off`, `--no-zoom`, `--no-captions`, `--no-upper` (sentence case),
 `--caption-y 1270` (higher number = lower on screen), `--size 96`, `--engine remotion`.
 Read `references/editing.md` if the user wants a different look.
 
-## 6. Deliver
-Report the results as a short table: clip, length, file path. Point to
-`output/<project>/edited/` (or `clips/` if not edited) and include each clip's posting caption
-from clips.json. Mention that the files are ready to upload to Shorts, Reels and TikTok.
+## 6. Titles, descriptions and hashtags
+```
+python run.py post <project>
+```
+Takes seconds (no re-encode). For every clip it writes a pair in `output/<project>/post/`:
+`<Title>.mp4` (the edited clip, or the raw cut if there is no edit) and `<Title>.txt` with the
+title, description and hashtags under the headers `TITLE`, `DESCRIPTION` and `HASHTAGS`. The user
+uploads from that folder, by hand or with a publishing automation that reads each clip's `.txt`.
+If `personal/settings.json` has a `copy_to` folder (or `--copy-to <folder>` is given), every pair
+is also copied there, and the output ends with `and copied to <folder>`.
+
+The wording comes from `title`, `description` and `hashtags` in clips.json, and it may be posted
+without anyone proofreading it, so follow "Title, description and hashtags" in
+`references/picking-moments.md`. Fix every WARNING it prints (title too long, no description, too
+few hashtags) in clips.json and run it again. When the user asks for different titles or
+hashtags, edit clips.json and rerun `post`; nothing needs re-cutting or re-editing.
+
+## 7. Deliver
+Report the results as a short table: clip, title, length. Point to `output/<project>/post/`
+(the folder to upload: each video with its `.txt`), and to the copy folder if `post` copied them
+there. Show each clip's description and hashtags. Mention that the files are ready to upload to
+Shorts, Reels and TikTok.
 
 ## Rules
 - Never invent words. Clips only contain what the speaker actually said.
