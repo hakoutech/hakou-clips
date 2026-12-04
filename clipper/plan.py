@@ -23,6 +23,7 @@ PUNCH = [1.16, 1.22, 1.13, 1.2]
 DRIFT = 0.03
 OPEN_SCALE, OPEN_FRAMES = 1.18, 9
 SNAP_FRAMES = 8
+FOCUS_SCALE, FOCUS_FRAMES = 1.12, 10   # snap-in when the crop jumps onto a focus region
 
 # ---------- easing (cubic-bezier, same curves as CSS / Remotion Easing.bezier) ----------
 
@@ -131,6 +132,9 @@ def build_camera(meta):
     fps = meta.get('fps', FPS)
     frames = int(round(dur * fps))
     bounds, must = beat_bounds(words, shots, meta.get('splices', []), dur)
+    # focus shots (a zoom onto a HUD region): one steady framing for the whole shot
+    focus = [s for s in shots if s.get('mode') == 'focus']
+    bounds = [b for b in bounds if not any(s['t0'] + 0.05 < b < s['t1'] - 0.05 for s in focus)]
     starts = [0.0] + bounds
     ends = bounds + [dur]
     keys, transitions = [], []
@@ -154,6 +158,11 @@ def build_camera(meta):
             keys.append({'f': 0, 's': round(1 + (OPEN_SCALE - 1) * gain, 4), 'x': fx, 'y': fy, 'ease': 'cut'})
             keys.append({'f': OPEN_FRAMES, 's': s, 'x': fx, 'y': fy, 'ease': 'snap', 'dur': OPEN_FRAMES})
             transitions.append({'t': 0.0, 'kind': 'open'})
+        elif any(abs(t0 - z['t0']) < 0.05 for z in focus):     # zoom onto the focus region
+            keys.append({'f': f0, 's': 1.0, 'x': fx, 'y': fy, 'ease': 'cut'})
+            s = FOCUS_SCALE
+            keys.append({'f': f0 + FOCUS_FRAMES, 's': s, 'x': fx, 'y': fy, 'ease': 'snap', 'dur': FOCUS_FRAMES})
+            transitions.append({'t': t0, 'kind': 'snap'})
         else:
             is_must = any(abs(t0 - m) < 0.05 for m in must)
             if punched and not is_must and snaps_left and t0 >= snap_after:

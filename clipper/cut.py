@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .common import die, out_fps, ffmpeg, fmt_ts, load_json, media_files, probe, project_dir, save_json, slugify
 from .reframe import (analyse_range, detect_facecam, layout_shot, parse_box, plan_shots, preview_image,
-                      shot_filter)
+                      shot_filter, split_focus)
 
 PAD_IN, PAD_OUT = 0.12, 0.30
 SILENT = 1.0      # a clip edge this far from any speech is a deliberate silent lead-in / tail
@@ -119,6 +119,14 @@ def resolve_layout(a, project, picks, want, video, info):
 def build_clip(video, info, clip, words, out_mp4, horizontal=False, layout=None):
     src_w, src_h = info['width'], info['height']
     fps = out_fps(info.get('fps', 30))
+    windows = []
+    for z in clip.get('focus', []):
+        box = parse_box(','.join(str(v) for v in z['box']), src_w, src_h)
+        if box and z['to'] > z['from']:
+            windows.append({'from': float(z['from']), 'to': float(z['to']), 'box': box})
+    if windows and (horizontal or not layout):
+        print('   note: "focus" zooms need a fixed layout (--layout game/gameplay/fit); ignored')
+        windows = []
     parts, inputs, chains, labels = [], [], [], []
     timeline = 0.0
     clip_words, shots_out, splices = [], [], []
@@ -137,6 +145,8 @@ def build_clip(video, info, clip, words, out_mp4, horizontal=False, layout=None)
         else:
             if layout:
                 shots = [layout_shot(dur, layout, src_w, src_h)]
+                if windows:
+                    shots = split_focus(shots[0], start, dur, windows, src_w, src_h)
             else:
                 shots = plan_shots(analyse_range(video, start, dur, src_w, src_h), src_w, src_h)
             if len(shots) == 1:

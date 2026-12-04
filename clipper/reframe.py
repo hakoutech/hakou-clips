@@ -139,6 +139,17 @@ def shot_filter(inp, shot, src_w, src_h, label, fps=FPS):
                 f"[{label}g]crop={shot['gw']}:{src_h}:{shot['gx']}:0,scale={W}:{gh}:"
                 f"force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{gh}[{label}gt];"
                 f"[{label}ct][{label}gt]vstack,{tail}[{label}]")
+    if shot['mode'] == 'focus':
+        cx, cy, cw2, ch2 = shot['crop']
+        if not shot.get('boxfit'):
+            return (f"[{inp}]{trim},crop={cw2}:{ch2}:{cx}:{cy},scale={W}:{H}:flags=lanczos,{tail}[{label}]")
+        bw = crop_width(src_w, src_h)
+        bx = int(min(max(cx + cw2 / 2 - bw / 2, 0), src_w - bw)) // 2 * 2
+        return (f"[{inp}]{trim},split[{label}b][{label}f];"
+                f"[{label}b]crop={bw}:{src_h}:{bx}:0,scale={W}:{H}:flags=lanczos,"
+                f"boxblur=30:3,eq=brightness=-0.12[{label}bb];"
+                f"[{label}f]crop={cw2}:{ch2}:{cx}:{cy},scale={W}:-2:flags=lanczos[{label}ff];"
+                f"[{label}bb][{label}ff]overlay=0:(H-h)/2*0.7,{tail}[{label}]")
     cw = crop_width(src_w, src_h)     # 'crop' (around a face) and 'gameplay' (around crop_x)
     return (f"[{inp}]{trim},crop={cw}:{src_h}:{shot['x0']}:0,scale={W}:{H}:flags=lanczos,"
             f"{tail}[{label}]")
@@ -290,6 +301,54 @@ def layout_shot(dur, layout, src_w, src_h):
         # zooms scale around the seam, so the line between the two panels never moves
         shot.update(facecam=[bx, by, bw, bh], top_h=top_h, gw=gw, gx=gx, focus=[W // 2, top_h])
     return shot
+
+
+def focus_shot(a, b, box, src_w, src_h):
+    """A shot that zooms onto a region of the frame (e.g. the money counter in a game HUD).
+    box = [x, y, w, h] source pixels. When a 9:16 crop around the box fits in the frame it fills
+    the screen; otherwise (a wide box) the box is shown full width over a blurred background."""
+    x, y, w, h = box
+    m = 1.08                                          # a little air around the box
+    cw = max(w * m, h * m * 9 / 16)
+    ch = cw * 16 / 9
+    shot = {'a': a, 'b': b, 'face': None, 'mode': 'focus', 'x0': 0}
+    if ch <= src_h:
+        cw, ch = _even(cw), _even(ch)
+        cx = int(min(max(x + w / 2 - cw / 2, 0), src_w - cw)) // 2 * 2
+        cy = int(min(max(y + h / 2 - ch * 0.3, 0), src_h - ch)) // 2 * 2   # region sits high, under captions room
+        shot['crop'] = [cx, cy, cw, ch]
+        fx = (x + w / 2 - cx) / cw * W
+        fy = (y + h / 2 - cy) / ch * H
+    else:
+        cw, ch = _even(min(src_w, w * m)), _even(min(src_h, h * m))
+        cx = int(min(max(x + w / 2 - cw / 2, 0), src_w - cw)) // 2 * 2
+        cy = int(min(max(y + h / 2 - ch / 2, 0), src_h - ch)) // 2 * 2
+        shot['crop'], shot['boxfit'] = [cx, cy, cw, ch], True
+        oh = W * ch / cw
+        fx, fy = W / 2, (H - oh) / 2 * 0.7 + oh / 2
+    shot['focus'] = [round(fx), round(fy)]
+    return shot
+
+
+def split_focus(base, start, dur, windows, src_w, src_h):
+    """Cut one fixed-layout shot covering [0, dur] (range starts at source second `start`) into
+    pieces, with focus shots wherever a focus window (source seconds) overlaps."""
+    pieces, t = [], 0.0
+    for win in sorted(windows, key=lambda w: w['from']):
+        a, b = max(0.0, win['from'] - start), min(dur, win['to'] - start)
+        if b - a < 0.3 or a < t:
+            continue
+        if a - t >= 0.05:
+            pieces.append({**base, 'a': t, 'b': a})
+        else:
+            a = t
+        pieces.append(focus_shot(a, b, win['box'], src_w, src_h))
+        t = b
+    if dur - t >= 0.05:
+        pieces.append({**base, 'a': t, 'b': dur})
+    elif pieces:
+        pieces[-1]['b'] = dur
+    return pieces or [base]
 
 
 def preview_image(video, t, shot, src_w, src_h, out_path):

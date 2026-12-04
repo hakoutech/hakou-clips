@@ -127,6 +127,22 @@ class Overlay:
         return out
 
 
+def load_logo(path, frame_w, frame_h, width, cy):
+    """An image (PNG with or without transparency, or JPG) scaled to `width` px and centred
+    horizontally on line `cy`, as an Overlay. Used for a channel tag that must stay on screen."""
+    img = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
+    if img is None:
+        return None
+    if img.ndim == 2:
+        img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+    if img.shape[2] == 3:
+        img = np.dstack([img, np.full(img.shape[:2], 255, np.uint8)])
+    width = min(int(width), frame_w)
+    height = max(1, round(img.shape[0] * width / img.shape[1]))
+    img = cv2.resize(img, (width, height), interpolation=cv2.INTER_AREA)
+    return Overlay(img, frame_w, frame_h, cy)
+
+
 def position(meta, frame_h, mode):
     """Centre line of the banner: the seam in split layout. None = no banner for this clip."""
     # split shots zoom around the seam, so their focus point sits on it

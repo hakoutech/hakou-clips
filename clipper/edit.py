@@ -8,6 +8,9 @@ in the video's brand colours, and 1-2 subtle whooshes. Loudness normalised for p
              --banner auto|on|off   (title banner on the seam of split-layout clips)
              --outro <file>|off     (default: personal/outro.* when it exists, added to every clip)
              --cover on|off         (cover frame with the label as frame 0, also saved as .jpg)
+             --logo <image>|off  --logo-y 1540  --logo-width 560
+                                    (an image on screen the whole clip, e.g. a campaign's channel tag;
+                                     remembered in the project)
 
 Writes edited/NN-title.mp4, edited/NN-title.jpg (its cover) and NN-title.srt (captions file for
 platforms that want one).
@@ -145,7 +148,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     Path(path).write_text(head + '\n'.join(events) + '\n', encoding='utf-8')
 
 
-def render_python(clip_mp4, plan, audio_wav, out_mp4, workdir, overlay=None, cover=None):
+def render_python(clip_mp4, plan, audio_wav, out_mp4, workdir, overlay=None, cover=None, logo=None):
     need('ffmpeg')
     W, H = plan['width'], plan['height']
     ass = workdir / f'{out_mp4.stem}.ass'
@@ -184,8 +187,11 @@ def render_python(clip_mp4, plan, audio_wav, out_mp4, workdir, overlay=None, cov
         prev = out
         if cover is not None and f < coverlib.FRAMES:   # frame 0 is the thumbnail on most platforms
             out = cover
-        elif overlay:               # drawn after the zoom, so the banner itself never moves
-            out = overlay.apply(out)
+        else:
+            if overlay:             # drawn after the zoom, so the banner itself never moves
+                out = overlay.apply(out)
+            if logo:                # the cover already carries it
+                out = logo.apply(out)
         enc.stdin.write(out.tobytes())
         f += 1
     enc.stdin.close()
@@ -200,7 +206,7 @@ def render_python(clip_mp4, plan, audio_wav, out_mp4, workdir, overlay=None, cov
 REMOTION = ROOT / 'remotion'
 
 
-def render_remotion(clip_mp4, plan, audio_wav, out_mp4, workdir, overlay=None, cover=None):
+def render_remotion(clip_mp4, plan, audio_wav, out_mp4, workdir, overlay=None, cover=None, logo=None):
     npx = shutil.which('npx')
     if not npx:
         die('Node.js is needed for --engine remotion. Install Node, then: python install.py --remotion')
@@ -226,15 +232,17 @@ def render_remotion(clip_mp4, plan, audio_wav, out_mp4, workdir, overlay=None, c
     (pub / tag).unlink(missing_ok=True)
     if r.returncode != 0 or not silent.exists():
         die('remotion render failed (see output above)')
-    if overlay or cover is not None:  # banner and cover go on top as still images
+    if overlay or logo or cover is not None:  # banner, logo and cover go on top as still images
         inputs, chain, last, pngs = ['-i', silent], [], '[0:v]', []
-        if overlay:
-            png = workdir / f'{out_mp4.stem}.banner.png'
-            cv2.imwrite(str(png), np.dstack([overlay.rgb.astype(np.uint8), (overlay.a * 255).astype(np.uint8)]))
+        for name, ov in (('banner', overlay), ('logo', logo)):
+            if not ov:
+                continue
+            png = workdir / f'{out_mp4.stem}.{name}.png'
+            cv2.imwrite(str(png), np.dstack([ov.rgb.astype(np.uint8), (ov.a * 255).astype(np.uint8)]))
             inputs += ['-i', png]
             pngs.append(png)
-            chain.append(f'{last}[{len(pngs)}:v]overlay={overlay.x0}:{overlay.y0}[b]')
-            last = '[b]'
+            chain.append(f'{last}[{len(pngs)}:v]overlay={ov.x0}:{ov.y0}[{name}]')
+            last = f'[{name}]'
         if cover is not None:
             png = workdir / f'{out_mp4.stem}.cover.png'
             cv2.imwrite(str(png), cover)
@@ -286,6 +294,40 @@ def append_outro(out_mp4, outro, info, W, H, fps):
     tmp.replace(out_mp4)
 
 
+# ---------------- logo ----------------
+
+LOGO_Y, LOGO_W = 1540, 560
+
+
+def resolve_logo(pdir, a):
+    """The logo to keep on screen: --logo <file> (copied into the project and remembered),
+    --logo off (forgets it), else what the project remembers. Returns {file, y, width} or None."""
+    pj = pdir / 'project.json'
+    project = load_json(pj, {}) or {}
+    cfg = project.get('logo')
+    if a.logo and a.logo.lower() in ('off', 'none', 'no'):
+        project.pop('logo', None)
+        save_json(pj, project)
+        return None
+    if a.logo:
+        src = Path(a.logo).expanduser()
+        if not src.is_file():
+            die(f'logo not found: {src}')
+        dst = pdir / f'logo{src.suffix.lower()}'
+        if src.resolve() != dst.resolve():
+            shutil.copy2(src, dst)
+        cfg = dict(cfg or {}, file=dst.name)
+    if not cfg:
+        return None
+    cfg = dict(cfg, y=a.logo_y or cfg.get('y') or LOGO_Y, width=a.logo_width or cfg.get('width') or LOGO_W)
+    if not (pdir / cfg['file']).is_file():
+        die(f"the project's logo is missing: {pdir / cfg['file']}. Give it again with --logo <file>")
+    if cfg != project.get('logo'):
+        project['logo'] = cfg
+        save_json(pj, project)
+    return cfg
+
+
 # ---------------- main ----------------
 
 def main():
@@ -313,6 +355,11 @@ def main():
                     help='on: the first frames show a clean frame of the clip with its label (the '
                          'thumbnail platforms pick by default), also saved as edited/<clip>.jpg. '
                          'Pick the moment yourself with "cover_at" (seconds) in clips.json')
+    ap.add_argument('--logo', default=None,
+                    help='image kept on screen for the whole clip (e.g. a channel tag a campaign requires). '
+                         'Remembered in the project; "off" removes it')
+    ap.add_argument('--logo-y', type=int, default=None, help='logo centre line in px (default 1540)')
+    ap.add_argument('--logo-width', type=int, default=None, help='logo width in px (default 560)')
     ap.add_argument('--out', default=None, help='output folder (default <project>/edited)')
     a = ap.parse_args()
 
@@ -341,6 +388,9 @@ def main():
         if not outro_info.get('width'):
             die(f'the outro has no video track: {outro}')
         print(f"-> outro: {outro.name} ({outro_info['duration']:.1f}s) goes on the end of every clip")
+    logo_cfg = resolve_logo(pdir, a)
+    if logo_cfg:
+        print(f"-> logo: {logo_cfg['file']} ({logo_cfg['width']}px wide at y={logo_cfg['y']}) on every frame")
     done = []
     for mpath in metas:
         meta = load_json(mpath)
@@ -361,16 +411,23 @@ def main():
         if cy is not None:
             img = bannerlib.make(label, plan['width'], work)
             overlay = img is not None and bannerlib.Overlay(img, plan['width'], plan['height'], cy) or None
+        logo = None
+        if logo_cfg:
+            logo = bannerlib.load_logo(pdir / logo_cfg['file'], plan['width'], plan['height'],
+                                       logo_cfg['width'] * plan['width'] / 1080,
+                                       logo_cfg['y'] * plan['height'] / 1920)
         cover = None
         if a.cover == 'on':         # the label sits where the video's banner is, so frame 2 doesn't jump
             seam = bannerlib.position(meta, plan['height'], 'auto')
             cover, cover_t = coverlib.make(clip_mp4, label, plan['width'], plan['height'], plan['duration'],
                                            cy if cy is not None else seam, work, pick.get('cover_at'))
+            if logo:
+                cover = logo.apply(cover.copy())
             coverlib.save_jpg(cover, out.with_suffix('.jpg'))
         wav = work / f"{meta['name']}.mix.wav"
         mix_audio(clip_mp4, plan['sfx'], wav, plan['duration'], plan['bleeps'])
         (render_remotion if a.engine == 'remotion' else render_python)(clip_mp4, plan, wav, out, work,
-                                                                       overlay, cover)
+                                                                       overlay, cover, logo)
         if outro:                   # captions/.srt timings are unchanged: the outro comes after them
             append_outro(out, outro, outro_info, plan['width'], plan['height'], plan['fps'])
         if plan['captions']:
