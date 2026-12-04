@@ -5,6 +5,8 @@ shorts** for YouTube Shorts, Instagram Reels and TikTok. It reframes each clip a
 speaker's face, and can add a clean, simple edit: smooth zooms, word-by-word captions in the
 creator's brand colours, and a couple of subtle whooshes.
 
+![A podcast frame and a stream frame on the left, and the vertical clips Hakou Clips made from them on the right](docs/demo.jpg)
+
 - 🧠 **Claude picks the moments.** It reads the whole transcript like an editor: hook → story → payoff.
 - 📱 **Auto 9:16 reframing.** It finds camera cuts and keeps the speaker's face centred in every shot.
 - ✨ **Optional simple edit.** Zooms, captions and sound effects, normalised for phone playback (-14 LUFS).
@@ -84,6 +86,14 @@ final boss on 1 HP"). Change it and run `edit` again; `edit --banner off` remove
 `--banner on` puts it near the top of non-split clips too. Emoji are left out, because the bundled
 font has none.
 
+**Zoom onto the HUD (optional).** With a fixed layout, a clip can zoom onto one part of the screen
+for a few seconds, like the money counter the moment it jumps. Ask Claude ("zoom on the money
+when he gets paid"), or add it to the clip in `clips.json` yourself:
+```json
+"focus": [{"from": 130.2, "to": 133.0, "box": [1450, 40, 420, 90]}]
+```
+`from`/`to` are seconds in the source video and `box` is `x, y, width, height` in its pixels.
+
 Videos with little or no talking work too. The transcript step then also writes
 `transcript/activity.txt` (the loudest moments of the audio), and Claude checks what is on screen
 with `python run.py frames <project> --at 41,96,188` before picking. Those picks are less certain
@@ -145,6 +155,9 @@ or pass `--copy-to <folder>` for one run (`--copy-to off` skips it).
   inside the 3:4 crop the Instagram grid shows). It's also saved as `edited/<clip>.jpg`. Pick the
   moment yourself with `"cover_at": 12.5` (seconds into the clip) in `clips.json`, or turn it off
   with `edit --cover off`.
+- **Logo (optional)**: `edit --logo tag.png` keeps an image on screen for the whole clip, e.g. a
+  channel tag a clipping campaign asks for. The project remembers it; `--logo off` removes it.
+  Move or resize it with `--logo-y 1540 --logo-width 560` (pixels on the 1080x1920 frame).
 
 ### Two render engines
 | | `--engine python` (default) | `--engine remotion` |

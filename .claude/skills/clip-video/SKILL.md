@@ -110,6 +110,10 @@ needs `edit` again, not `cut`. `edit --banner off` removes it; `--banner on` als
 the top of non-split clips. If the captions cover something important in the game, move them
 with `edit --caption-y`.
 
+With a fixed layout, a clip can also zoom onto a HUD region for a few seconds (a money counter,
+a kill feed) with a `focus` entry in clips.json; see `references/picking-moments.md`. Optional:
+only when the user asks, or the clip doesn't work without reading that region.
+
 If the user explicitly requested raw cuts, stop here and report. For an unqualified "clip this
 video" request, continue through the simple edit so the result has captions, zooms and sound.
 
@@ -158,8 +162,13 @@ For each clip this adds:
   saved as `edited/<clip>.jpg`, and the output prints `cover: frame at N.Ns`. Look at the `.jpg`s;
   if one shows a bad moment, set `"cover_at": <seconds into the clip>` on that clip in
   clips.json and rerun `edit --clips <id>`. `--cover off` turns it off.
+- **Logo (optional, only when the user asks)**: `--logo <image>` keeps a PNG/JPG on screen for
+  the whole clip, e.g. a channel tag a clipping campaign requires. It is copied into the project
+  and remembered, so later `edit` runs keep it; `--logo off` removes it. Place it with
+  `--logo-y 1540` (centre line, px on the 1080x1920 frame) and `--logo-width 560`, and check it
+  doesn't sit under the captions (`--caption-y`).
 
-Options: `--sfx light|none`, `--no-bleep`, `--banner auto|on|off`, `--outro <file>|off`, `--cover on|off`, `--no-zoom`, `--no-captions`, `--no-upper` (sentence case),
+Options: `--sfx light|none`, `--no-bleep`, `--banner auto|on|off`, `--outro <file>|off`, `--cover on|off`, `--logo <image>|off`, `--no-zoom`, `--no-captions`, `--no-upper` (sentence case),
 `--caption-y 1270` (higher number = lower on screen), `--size 96`, `--engine remotion`.
 Read `references/editing.md` if the user wants a different look.
 

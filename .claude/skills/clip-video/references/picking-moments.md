@@ -95,6 +95,13 @@ Write `output/<project>/clips.json`:
 - `ranges`: one `[start, end]` pair, or 2–3 pairs for a splice (they play in the listed order).
 - `cover_at` (optional): seconds into the clip for its cover frame. Leave it out; `edit` picks a
   clean frame itself. Add it only when the picked `edited/<clip>.jpg` shows a bad moment.
+- `focus` (optional, gameplay with a fixed `--layout` only): zoom onto one region of the frame
+  for a while, e.g. the money counter or kill feed in a game HUD the moment it matters:
+  `"focus": [{"from": 130.2, "to": 133.0, "box": [1450, 40, 420, 90]}]`. `from`/`to` are
+  **source** seconds (same clock as `ranges`), `box` is `[x, y, w, h]` in source pixels; find it
+  with `python run.py frames <project> --at <t>`. A box that fits a 9:16 crop fills the screen;
+  a wide one is shown full width over a blurred background. Keep each window short (2–4 s) and
+  leave it out unless the user asks or the clip only makes sense when the region is readable.
 
 ## Title, description and hashtags
 These are the public text of the post. Write them for a stranger scrolling a feed who has never
