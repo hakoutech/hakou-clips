@@ -45,8 +45,9 @@ Claude then works through the steps on its own:
 2. **Picks the best 3–8 moments.** Each is a self-contained idea that opens on a hook and ends on a payoff.
 3. **Cuts them to 9:16** and reframes around the speaker → `output/<video>/clips/`
 4. **Edits them** (zooms + captions + sound effects) → `output/<video>/edited/`
-5. **Gets them ready to post** → `output/<video>/post/`: each video is named after its title,
-   next to a `.txt` of the same name with its title, description and hashtags.
+5. **Gets them ready to post** → `output/<video>/post/`: each video is encoded to Instagram's
+   Reels spec and named after its title, next to a `.txt` of the same name with its title,
+   description and hashtags.
 6. **Hands you a table** of clips with their titles, descriptions and hashtags.
 
 You can also say things like:
@@ -100,8 +101,7 @@ with `python run.py frames <project> --at 41,96,188` before picking. Those picks
 than ones made from speech.
 
 ## Titles, descriptions and hashtags
-`python run.py post <project>` fills `output/<project>/post/` with one pair per clip (no
-re-encode):
+`python run.py post <project>` fills `output/<project>/post/` with one pair per clip:
 ```
 post/
   Why This Marathon Runner Never Stretches Before a Race.mp4
@@ -121,15 +121,31 @@ HASHTAGS
 ```
 Upload the `post` folder and match each video to the `.txt` with the same name. Take the title
 from the `.txt`, not the file name: characters a file name can't hold (`: ? / " *`) are left out
-of it. To change the wording, ask Claude or edit `clips.json`, then run `post` again; the pair
-under the old title is removed.
+of it. To change the wording, ask Claude or edit `clips.json`, then run `post` again
+(`--clips 2` for one clip); the pair under the old title is removed.
+
+**Instagram-safe video.** Instagram's API rejects many uploads with `ProcessingFailedError`, so
+`post` encodes every clip once to the Reels spec:
+- H.264 High 4.2 at a constant 30 fps, with a keyframe every 2 s
+- AAC 128 kbps, 48 kHz stereo, at the -14 LUFS loudness the edit set
+- MP4 with the index (moov) at the front and no edit list
+- video capped at 4.5 Mbps, so a 60 s clip comes out at about 25–35 MB
+
+The encode takes about 1–2× each clip's length. Each file is checked with ffprobe before it's
+put in place, and each clip prints its size, length, and average and peak bitrate. If a file
+breaks the spec, `post` stops with an error, so a broken or half-written file never lands in
+`post/` or the copy folder.
 
 To have every finished pair copied to a folder of your own as well (one your uploader watches,
 for example), create `personal/settings.json` (gitignored):
 ```json
-{"copy_to": "D:/Clips"}
+{"copy_to": "D:/Clips", "instagram_max_mbps": 4.5}
 ```
-or pass `--copy-to <folder>` for one run (`--copy-to off` skips it).
+- `copy_to`: the folder. Pass `--copy-to <folder>` instead for one run (`--copy-to off` skips
+  it). Each file appears there whole, never half-copied, and the `.txt` arrives before its `.mp4`.
+- `instagram_max_mbps`: the video bitrate cap, 4.5 when left out. Lower it for smaller files,
+  raise it for more detail in busy footage. One busy second can carry up to about 3× the cap, and
+  `post` stops if that passes Instagram's 25 Mbps peak, so keep it at 8 or less.
 
 ## The simple edit
 - **Zooms**: it opens with a quick zoom-out, then alternates wide and punched-in framing

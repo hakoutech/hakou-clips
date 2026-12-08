@@ -176,18 +176,25 @@ Read `references/editing.md` if the user wants a different look.
 ```
 python run.py post <project>
 ```
-Takes seconds (no re-encode). For every clip it writes a pair in `output/<project>/post/`:
+It encodes every clip once to Instagram's Reels spec, which takes about 1–2× each clip's length,
+so run it in the background and tell the user roughly how long it will take. For every clip it
+writes a pair in `output/<project>/post/`:
 `<Title>.mp4` (the edited clip, or the raw cut if there is no edit) and `<Title>.txt` with the
 title, description and hashtags under the headers `TITLE`, `DESCRIPTION` and `HASHTAGS`. The user
 uploads from that folder, by hand or with a publishing automation that reads each clip's `.txt`.
 If `personal/settings.json` has a `copy_to` folder (or `--copy-to <folder>` is given), every pair
 is also copied there, and the output ends with `and copied to <folder>`.
 
+Each clip prints `instagram check ok:` with its size, length and bitrates. If a file breaks the
+spec, `post` stops with `ERROR: ... breaks the Instagram spec` and the reasons; nothing of that
+clip is written or copied. Tell the user what it says rather than working around it.
+
 The wording comes from `title`, `description` and `hashtags` in clips.json, and it may be posted
 without anyone proofreading it, so follow "Title, description and hashtags" in
 `references/picking-moments.md`. Fix every WARNING it prints (title too long, no description, too
-few hashtags) in clips.json and run it again. When the user asks for different titles or
-hashtags, edit clips.json and rerun `post`; nothing needs re-cutting or re-editing.
+few hashtags) in clips.json and run it again for just those clips (`--clips 2,5`), since every
+run re-encodes. When the user asks for different titles or hashtags, edit clips.json and rerun
+`post --clips <ids>`; nothing needs re-cutting or re-editing.
 
 ## 7. Deliver
 Report the results as a short table: clip, title, length. Point to `output/<project>/post/`

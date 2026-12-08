@@ -6,7 +6,7 @@ README is gitignored, so it never ends up in a commit or a fork.
 | File | What it does |
 |---|---|
 | `outro.mp4` (or `.mov`, `.m4v`, `.mkv`, `.webm`) | Added to the end of every edited clip by `python run.py edit`. |
-| `settings.json` | Your own settings. `{"copy_to": "D:/Clips"}` makes `python run.py post` also copy every finished clip and its `.txt` to that folder. |
+| `settings.json` | Your own settings. `{"copy_to": "D:/Clips"}` makes `python run.py post` also copy every finished clip and its `.txt` to that folder. `"instagram_max_mbps": 4.5` sets the video bitrate cap of the Instagram-safe encode `post` does (4.5 when left out). |
 
 **Outro tips**
 - Make it vertical, 1080x1920, so it fills the screen. Other shapes are letterboxed with black bars.
