@@ -47,7 +47,7 @@ SETTINGS = ROOT / 'personal' / 'settings.json'
 TITLE_MAX = 70          # longer titles get cut off in the Shorts / Reels feed
 BAD_CHARS = r'<>:"/\|?*'
 MAX_MBPS = 4.5          # default video bitrate cap ("instagram_max_mbps" in personal/settings.json)
-AUDIO_RATE = '124k'     # Instagram wants 128 kbps; ffmpeg's AAC encoder lands 2-3% over its target
+AUDIO_RATE = '120k'     # Instagram wants 128 kbps; ffmpeg's AAC encoder can land ~5% over its target
 
 
 def file_title(title):
@@ -202,7 +202,7 @@ def instagram_check(path):
             problems.append(f"audio is {a.get('codec_name')} at {a.get('sample_rate')} Hz, not aac at 48000 Hz")
         kbps = int(a['bit_rate']) / 1000 if str(a.get('bit_rate', '')).isdigit() else 0
         if not 0 < kbps <= 130:
-            problems.append(f'audio is {kbps:.0f} kbps (max 130)' if kbps else 'audio bitrate unknown')
+            problems.append(f'audio is {kbps:.1f} kbps (max 130)' if kbps else 'audio bitrate unknown')
     if elst:
         problems.append('has an edit list (elst atom)')
     if 'moov' not in kinds or 'mdat' not in kinds or kinds.index('moov') > kinds.index('mdat'):
